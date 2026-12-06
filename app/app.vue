@@ -4,5 +4,7 @@ await useAsyncData("init-user", () => fetchUser().then(() => true));
 </script>
 
 <template>
-  <NuxtPage />
+  <NuxtLayout>
+    <NuxtPage />
+  </NuxtLayout>
 </template>

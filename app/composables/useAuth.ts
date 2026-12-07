@@ -83,13 +83,15 @@ export function useAuth() {
       }
 
       // 2. Default redirect berdasarkan role dari database
-      if (
+      if (redirectTo) {
+        await navigateTo(redirectTo);
+      } else if (
         loggedInUser?.role === "ORGANIZER" ||
         loggedInUser?.role === "ADMIN"
       ) {
         await navigateTo("/organizer/events");
       } else {
-        await navigateTo("/");
+        await navigateTo("/explore");
       }
     } catch (err: any) {
       errorMessage.value =

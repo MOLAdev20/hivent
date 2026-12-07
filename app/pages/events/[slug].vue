@@ -16,6 +16,7 @@ import {
   LogIn,
   X,
   Building2,
+  Loader2,
 } from "@lucide/vue";
 import { EVENT_CATEGORIES, type EventCategory } from "#shared/constants/event";
 
@@ -51,9 +52,21 @@ interface PublicEventDetail {
 const route = useRoute();
 const slug = route.params.slug as string;
 
-const { data: eventData, error } = await useFetch<PublicEventDetail>(
-  `/api/events/${slug}`,
-);
+// 1. Cek sesi user & data acara secara paralel
+const [{ data: authData }, { data: eventData, error }] = await Promise.all([
+  useFetch<{
+    user: { id: number; name: string; email: string; role: string } | null;
+  }>("/api/auth/me"),
+  useFetch<PublicEventDetail>(`/api/events/${slug}`),
+]);
+
+const currentUser = computed(() => authData.value?.user ?? null);
+const isLoggedIn = computed(() => Boolean(currentUser.value));
+
+// 2. Jika sudah login, ubah bingkai halaman otomatis ke tampilan App Android ('attendee')
+if (isLoggedIn.value) {
+  setPageLayout("attendee");
+}
 
 // State kuantitas tiket yang dipilih user: { [ticketId]: quantity }
 const selectedQuantities = reactive<Record<number, number>>({});
@@ -88,13 +101,34 @@ const totalAmount = computed(() => {
   }, 0);
 });
 
-// Auth Gate Modal saat klik "Lanjut Pemesanan"
+// Modal Auth Gate (hanya untuk tamu yang belum login)
 const showAuthModal = ref(false);
+const isProcessingCheckout = ref(false);
 
-const handleProceedCheckout = () => {
-  if (totalSelectedTickets.value === 0) return;
-  // Arahkan ke modal login/register terlebih dahulu sebelum checkout Midtrans
-  showAuthModal.value = true;
+const handleProceedCheckout = async () => {
+  if (totalSelectedTickets.value === 0 || !eventData.value) return;
+
+  // Jika tamu belum login -> buka modal Auth Gate
+  if (!isLoggedIn.value) {
+    showAuthModal.value = true;
+    return;
+  }
+
+  // Jika peserta sudah login -> langsung arahkan ke halaman checkout membawa item pilihan
+  isProcessingCheckout.value = true;
+  try {
+    const items = eventData.value.tickets
+      .filter((t) => getQty(t.id) > 0)
+      .map((t) => `${t.id}:${getQty(t.id)}`)
+      .join(",");
+
+    await navigateTo({
+      path: `/checkout/${eventData.value.slug}`,
+      query: { items },
+    });
+  } finally {
+    isProcessingCheckout.value = false;
+  }
 };
 
 // Share / Copy URL
@@ -142,54 +176,58 @@ const formatRupiah = (amount: number | string) => {
 
 <template>
   <!-- 404 Not Found State -->
-  <div v-if="error" class="mx-auto max-w-3xl px-4 py-20 text-center">
-    <div class="rounded-2xl border border-stone-200 bg-white p-10">
-      <h1 class="text-xl font-bold text-stone-900">Acara Tidak Ditemukan</h1>
-      <p class="mt-2 text-sm text-stone-500">
+  <div v-if="error" class="mx-auto max-w-3xl px-4 py-16 text-center">
+    <div class="rounded-2xl border border-stone-200 bg-white p-8">
+      <h1 class="text-lg font-bold text-stone-900">Acara Tidak Ditemukan</h1>
+      <p class="mt-2 text-xs text-stone-500">
         Tautan acara mungkin sudah berakhir, dibatalkan, atau belum
         dipublikasikan oleh penyelenggara.
       </p>
       <NuxtLink
-        to="/"
-        class="mt-6 inline-flex items-center gap-2 rounded-xl bg-emerald-800 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-900 transition-colors"
+        :to="isLoggedIn ? '/explore' : '/'"
+        class="mt-5 inline-flex items-center gap-2 rounded-xl bg-emerald-800 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-900 transition-colors"
       >
         <ArrowLeft class="h-4 w-4" />
-        Jelajahi Acara Lainnya
+        Kembali Jelajah Acara
       </NuxtLink>
     </div>
   </div>
 
-  <!-- Main Event Detail -->
+  <!-- Main Event Detail (Adaptif: App Shell jika login, Web Lebar jika publik) -->
   <div
     v-else-if="eventData"
-    class="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 pb-20"
+    :class="
+      isLoggedIn
+        ? 'p-4 space-y-5'
+        : 'mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 pb-20'
+    "
   >
     <!-- Top Breadcrumb & Share -->
-    <div class="mb-5 flex items-center justify-between gap-4">
+    <div class="mb-4 flex items-center justify-between gap-4">
       <NuxtLink
-        to="/#jelajah-event"
+        :to="isLoggedIn ? '/explore' : '/#jelajah-event'"
         class="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-600 hover:text-emerald-800 transition-colors"
       >
         <ArrowLeft class="h-4 w-4" />
-        Kembali ke Katalog Acara
+        {{ isLoggedIn ? "Kembali" : "Kembali ke Katalog Acara" }}
       </NuxtLink>
 
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 transition-colors"
+        class="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 transition-colors"
         @click="shareEvent"
       >
         <Check v-if="isCopied" class="h-3.5 w-3.5 text-emerald-700" />
         <Share2 v-else class="h-3.5 w-3.5 text-stone-400" />
-        {{ isCopied ? "Tautan Disalin" : "Bagikan Acara" }}
+        {{ isCopied ? "Disalin" : "Bagikan" }}
       </button>
     </div>
 
     <!-- Hero Banner -->
     <div
-      class="overflow-hidden rounded-3xl border border-stone-200/90 bg-white shadow-xs"
+      class="overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-2xs"
     >
-      <div class="relative aspect-video max-h-[420px] w-full bg-emerald-950">
+      <div class="relative aspect-video max-h-[380px] w-full bg-emerald-950">
         <img
           v-if="eventData.bannerUrl"
           :src="eventData.bannerUrl"
@@ -200,53 +238,57 @@ const formatRupiah = (amount: number | string) => {
           v-else
           class="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-emerald-950 via-emerald-900 to-stone-900 text-emerald-100/80"
         >
-          <Ticket class="h-10 w-10" :stroke-width="1.5" />
+          <Ticket class="h-9 w-9" :stroke-width="1.5" />
           <span class="text-xs font-bold uppercase tracking-widest"
             >Hivent Official Event</span
           >
         </div>
       </div>
 
-      <!-- Event Title & Quick Meta Bar -->
-      <div class="p-6 sm:p-8">
-        <div class="flex flex-wrap items-center gap-2.5">
+      <!-- Event Title & Quick Meta -->
+      <div :class="isLoggedIn ? 'p-4' : 'p-6 sm:p-8'">
+        <div class="flex flex-wrap items-center gap-2">
           <span
-            class="rounded-lg bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 ring-1 ring-emerald-700/15"
+            class="rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-700/15"
           >
             {{ categoryLabel }}
           </span>
           <span
-            class="inline-flex items-center gap-1.5 rounded-lg bg-stone-100 px-3 py-1 text-xs font-medium text-stone-700"
+            class="inline-flex items-center gap-1 rounded-lg bg-stone-100 px-2.5 py-1 text-[11px] font-medium text-stone-700"
           >
             <ShieldCheck class="h-3.5 w-3.5 text-emerald-700" />
-            Terlindungi Rekber Hivent
+            Terlindungi Rekber
           </span>
         </div>
 
         <h1
-          class="mt-4 text-2xl font-extrabold tracking-tight text-stone-900 sm:text-3xl"
+          :class="
+            isLoggedIn
+              ? 'mt-3 text-lg font-extrabold text-stone-900'
+              : 'mt-4 text-2xl font-extrabold tracking-tight text-stone-900 sm:text-3xl'
+          "
         >
           {{ eventData.title }}
         </h1>
 
         <div
-          class="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-stone-600"
+          class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-stone-600"
         >
-          <div v-if="eventData.organizerName" class="flex items-center gap-2">
-            <Building2 class="h-4 w-4 text-emerald-800" />
+          <div v-if="eventData.organizerName" class="flex items-center gap-1.5">
+            <Building2 class="h-3.5 w-3.5 text-emerald-800" />
             <span
-              >Diselenggarakan oleh
+              >Oleh
               <strong class="text-stone-900">{{
                 eventData.organizerName
               }}</strong></span
             >
           </div>
-          <div class="flex items-center gap-2">
-            <Calendar class="h-4 w-4 text-emerald-800" />
+          <div class="flex items-center gap-1.5">
+            <Calendar class="h-3.5 w-3.5 text-emerald-800" />
             <span>{{ formatDate(eventData.startDatetime) }}</span>
           </div>
-          <div class="flex items-center gap-2">
-            <MapPin class="h-4 w-4 text-emerald-800" />
+          <div class="flex items-center gap-1.5">
+            <MapPin class="h-3.5 w-3.5 text-emerald-800" />
             <span>
               {{
                 eventData.locationType === "online"
@@ -259,40 +301,93 @@ const formatRupiah = (amount: number | string) => {
       </div>
     </div>
 
-    <!-- Main 2-Column Content -->
-    <div class="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
-      <!-- LEFT COLUMN (8 Cols): Description & Ticket Selection -->
-      <div class="space-y-8 lg:col-span-8">
-        <!-- Rich Text Description -->
-        <section
-          class="rounded-2xl border border-stone-200/90 bg-white p-6 sm:p-8"
+    <!-- Content Grid (Single Column di Mode Android, 2-Kolom di Mode Web Publik) -->
+    <div
+      :class="
+        isLoggedIn
+          ? 'mt-5 space-y-5'
+          : 'mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start'
+      "
+    >
+      <!-- Main Column -->
+      <div :class="isLoggedIn ? 'space-y-5' : 'space-y-8 lg:col-span-8'">
+        <!-- Schedule & Location Card (Tampil di atas saat mode Android) -->
+        <div
+          v-if="isLoggedIn"
+          class="rounded-2xl border border-stone-200/90 bg-white p-4 space-y-3"
         >
-          <h2
-            class="border-b border-stone-100 pb-4 text-lg font-bold text-stone-900"
-          >
-            Deskripsi & Syarat Ketentuan
-          </h2>
-          <div
-            class="hivent-rich-content mt-5 text-sm leading-relaxed text-stone-700"
-            v-html="eventData.description"
-          />
-        </section>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-stone-500">
+            Jadwal & Lokasi
+          </h3>
+          <div class="space-y-3 text-xs">
+            <div class="flex items-start gap-2.5">
+              <Calendar class="mt-0.5 h-4 w-4 shrink-0 text-emerald-800" />
+              <div>
+                <p class="font-semibold text-stone-900">
+                  {{ formatDate(eventData.startDatetime) }}
+                </p>
+                <p class="text-stone-500">
+                  Pukul {{ formatTime(eventData.startDatetime) }} –
+                  {{ formatTime(eventData.endDatetime) }} WIB
+                </p>
+              </div>
+            </div>
+            <div
+              class="border-t border-stone-100 pt-3 flex items-start gap-2.5"
+            >
+              <Globe
+                v-if="eventData.locationType === 'online'"
+                class="mt-0.5 h-4 w-4 shrink-0 text-emerald-800"
+              />
+              <MapPin v-else class="mt-0.5 h-4 w-4 shrink-0 text-emerald-800" />
+              <div>
+                <p class="font-semibold text-stone-900">
+                  {{
+                    eventData.locationType === "online"
+                      ? "Online Event"
+                      : eventData.venueName || "Lokasi Offline"
+                  }}
+                </p>
+                <p v-if="eventData.address" class="mt-0.5 text-stone-500">
+                  {{ eventData.address }}
+                </p>
+                <a
+                  v-if="eventData.mapsUrl"
+                  :href="eventData.mapsUrl"
+                  target="_blank"
+                  class="mt-1.5 inline-flex items-center gap-1 font-semibold text-emerald-800 hover:underline"
+                >
+                  Buka Google Maps
+                  <ExternalLink class="h-3 w-3" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
 
         <!-- Ticket Selection Section -->
-        <section id="pilih-tiket" class="space-y-4">
+        <section id="pilih-tiket" class="space-y-3">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-2">
-              <Ticket class="h-5 w-5 text-emerald-800" />
-              <h2 class="text-lg font-bold text-stone-900">
+              <Ticket class="h-4.5 w-4.5 text-emerald-800" />
+              <h2
+                :class="
+                  isLoggedIn
+                    ? 'text-sm font-bold text-stone-900'
+                    : 'text-lg font-bold text-stone-900'
+                "
+              >
                 Pilih Kategori Tiket
               </h2>
             </div>
-            <span class="text-xs text-stone-500"
-              >Pilih jumlah tiket yang ingin dipesan</span
-            >
+            <span class="text-[11px] text-stone-500">Pilih jumlah tiket</span>
           </div>
 
-          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div
+            :class="
+              isLoggedIn ? 'space-y-3' : 'grid grid-cols-1 gap-4 md:grid-cols-2'
+            "
+          >
             <div
               v-for="ticket in eventData.tickets"
               :key="ticket.id"
@@ -303,8 +398,7 @@ const formatRupiah = (amount: number | string) => {
                   : 'border-stone-200/90',
               ]"
             >
-              <!-- Ticket Body -->
-              <div class="flex-1 p-5">
+              <div class="flex-1 p-4">
                 <div class="flex items-center justify-between text-[11px]">
                   <span
                     class="rounded bg-emerald-50 px-2 py-0.5 font-bold uppercase tracking-wider text-emerald-800"
@@ -316,37 +410,34 @@ const formatRupiah = (amount: number | string) => {
                   </span>
                 </div>
 
-                <h3 class="mt-3 text-base font-bold text-stone-900">
+                <h3 class="mt-2.5 text-sm font-bold text-stone-900">
                   {{ ticket.name }}
                 </h3>
 
-                <p class="mt-2 text-xl font-extrabold text-emerald-800">
+                <p class="mt-1 text-lg font-extrabold text-emerald-800">
                   {{ formatRupiah(ticket.price) }}
                 </p>
 
-                <p class="mt-1 text-[11px] text-stone-500">
-                  Maksimal {{ ticket.maxPurchase }} tiket per transaksi
+                <p class="mt-0.5 text-[11px] text-stone-500">
+                  Maks. {{ ticket.maxPurchase }} tiket / transaksi
                 </p>
               </div>
 
-              <!-- Perforated Stub Divider -->
+              <!-- Perforated Divider -->
               <div class="relative flex items-center">
                 <div
-                  class="h-5 w-5 -ml-2.5 shrink-0 rounded-full border border-stone-200/90 bg-stone-50"
+                  class="h-4 w-4 -ml-2 shrink-0 rounded-full border border-stone-200/90 bg-stone-50"
                 />
                 <div class="w-full border-t-2 border-dashed border-stone-200" />
                 <div
-                  class="h-5 w-5 -mr-2.5 shrink-0 rounded-full border border-stone-200/90 bg-stone-50"
+                  class="h-4 w-4 -mr-2 shrink-0 rounded-full border border-stone-200/90 bg-stone-50"
                 />
               </div>
 
-              <!-- Quantity Selector Footer -->
               <div
-                class="flex items-center justify-between bg-stone-50/70 px-5 py-3.5"
+                class="flex items-center justify-between bg-stone-50/70 px-4 py-3"
               >
-                <span class="text-xs font-semibold text-stone-600"
-                  >Jumlah Tiket</span
-                >
+                <span class="text-xs font-semibold text-stone-600">Jumlah</span>
 
                 <div class="flex items-center gap-3">
                   <button
@@ -380,11 +471,63 @@ const formatRupiah = (amount: number | string) => {
             </div>
           </div>
         </section>
+
+        <!-- Checkout Summary Card (Muncul langsung di bawah tiket saat Mode Android) -->
+        <div
+          v-if="isLoggedIn"
+          class="rounded-2xl border border-stone-200/90 bg-white p-4 shadow-xs"
+        >
+          <div class="flex items-center justify-between">
+            <div>
+              <span class="block text-[11px] text-stone-500">
+                Total ({{ totalSelectedTickets }} tiket)
+              </span>
+              <span class="text-lg font-extrabold text-emerald-800">
+                {{ formatRupiah(totalAmount) }}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              :disabled="totalSelectedTickets === 0 || isProcessingCheckout"
+              class="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 px-5 py-3 text-xs font-semibold text-white shadow-xs hover:bg-emerald-900 disabled:cursor-not-allowed disabled:bg-stone-300 transition-colors"
+              @click="handleProceedCheckout"
+            >
+              <Loader2
+                v-if="isProcessingCheckout"
+                class="h-4 w-4 animate-spin"
+              />
+              <Ticket v-else class="h-4 w-4" />
+              {{ totalSelectedTickets > 0 ? "Lanjut Bayar" : "Pilih Tiket" }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Rich Text Description -->
+        <section
+          :class="
+            isLoggedIn
+              ? 'rounded-2xl border border-stone-200/90 bg-white p-4'
+              : 'rounded-2xl border border-stone-200/90 bg-white p-6 sm:p-8'
+          "
+        >
+          <h2
+            class="border-b border-stone-100 pb-3 text-sm font-bold text-stone-900"
+          >
+            Deskripsi & Syarat Ketentuan
+          </h2>
+          <div
+            class="hivent-rich-content mt-4 text-xs leading-relaxed text-stone-700 sm:text-sm"
+            v-html="eventData.description"
+          />
+        </section>
       </div>
 
-      <!-- RIGHT COLUMN (4 Cols): Sticky Venue & Checkout Summary -->
-      <aside class="space-y-5 lg:sticky lg:top-24 lg:col-span-4">
-        <!-- Checkout Summary Card -->
+      <!-- RIGHT COLUMN (Khusus Mode Web Publik) -->
+      <aside
+        v-if="!isLoggedIn"
+        class="space-y-5 lg:sticky lg:top-24 lg:col-span-4"
+      >
         <div
           class="rounded-2xl border border-stone-200/90 bg-white p-6 shadow-xs"
         >
@@ -511,10 +654,10 @@ const formatRupiah = (amount: number | string) => {
       </aside>
     </div>
 
-    <!-- AUTH GATE MODAL -->
+    <!-- AUTH GATE MODAL (Hanya muncul untuk tamu yang belum login) -->
     <Teleport to="body">
       <div
-        v-if="showAuthModal"
+        v-if="showAuthModal && !isLoggedIn"
         class="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/60 p-4 backdrop-blur-xs"
         @click.self="showAuthModal = false"
       >
@@ -577,33 +720,33 @@ const formatRupiah = (amount: number | string) => {
 
 <style scoped>
 .hivent-rich-content :deep(h2) {
-  font-size: 1.125rem;
-  font-weight: 700;
-  color: #1c1917;
-  margin-top: 1.25rem;
-  margin-bottom: 0.5rem;
-}
-.hivent-rich-content :deep(h3) {
   font-size: 1rem;
   font-weight: 700;
   color: #1c1917;
   margin-top: 1rem;
   margin-bottom: 0.375rem;
 }
+.hivent-rich-content :deep(h3) {
+  font-size: 0.925rem;
+  font-weight: 700;
+  color: #1c1917;
+  margin-top: 0.875rem;
+  margin-bottom: 0.25rem;
+}
 .hivent-rich-content :deep(p) {
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.625rem;
 }
 .hivent-rich-content :deep(ul) {
   list-style-type: disc;
   padding-left: 1.25rem;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.625rem;
 }
 .hivent-rich-content :deep(ol) {
   list-style-type: decimal;
   padding-left: 1.25rem;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.625rem;
 }
 .hivent-rich-content :deep(li) {
-  margin-bottom: 0.25rem;
+  margin-bottom: 0.2rem;
 }
 </style>

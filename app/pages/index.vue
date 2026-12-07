@@ -17,6 +17,27 @@ import {
 } from "@lucide/vue";
 import { EVENT_CATEGORIES, type EventCategory } from "#shared/constants/event";
 
+definePageMeta({
+  middleware: async () => {
+    try {
+      const res = await $fetch<{
+        user: { id: number; role: string } | null;
+      }>("/api/auth/me", {
+        headers: import.meta.server ? useRequestHeaders(["cookie"]) : undefined,
+      });
+
+      if (res?.user) {
+        if (res.user.role === "ORGANIZER" || res.user.role === "ADMIN") {
+          return navigateTo("/organizer/events");
+        }
+        return navigateTo("/explore");
+      }
+    } catch {
+      // Jika belum login atau token invalid, biarkan tetap di Landing Page (/)
+    }
+  },
+});
+
 interface PublicEventItem {
   id: number;
   title: string;

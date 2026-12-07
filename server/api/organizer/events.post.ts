@@ -38,7 +38,7 @@ function generateSlug(title: string): string {
 }
 
 export default defineEventHandler(async (event) => {
-  const organizerId = event.context.user?.id ?? 1;
+  const organizerId = event.context.user.id;
   const body = await readBody<CreateEventBody>(event);
 
   // Bersihkan tag HTML untuk cek apakah deskripsi benar-benar terisi teks

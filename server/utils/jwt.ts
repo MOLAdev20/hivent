@@ -1,26 +1,35 @@
 import { SignJWT, jwtVerify } from "jose";
 
-const secretKey = new TextEncoder().encode(process.env.JWT_SECRET);
-
-export interface JwtPayload {
+export interface JwtUserPayload {
   userId: number;
   email: string;
-  role: string;
+  role: "ATTENDEE" | "ORGANIZER" | "ADMIN";
 }
 
-export async function signToken(payload: JwtPayload) {
+const getSecretKey = () => {
+  const secret = process.env.JWT_SECRET || "hivent-super-secret-jwt-key-2026";
+  return new TextEncoder().encode(secret);
+};
+
+export const signToken = async (payload: JwtUserPayload) => {
   return await new SignJWT({ ...payload })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("7d")
-    .sign(secretKey);
-}
+    .sign(getSecretKey());
+};
 
-export async function verifyToken(token: string) {
+export const verifyToken = async (
+  token: string,
+): Promise<JwtUserPayload | null> => {
   try {
-    const { payload } = await jwtVerify(token, secretKey);
-    return payload as unknown as JwtPayload;
+    const { payload } = await jwtVerify(token, getSecretKey());
+    return {
+      userId: Number(payload.userId),
+      email: String(payload.email),
+      role: payload.role as JwtUserPayload["role"],
+    };
   } catch {
     return null;
   }
-}
+};

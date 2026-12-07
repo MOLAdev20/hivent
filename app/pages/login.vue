@@ -1,13 +1,22 @@
 <script setup lang="ts">
-import { Ticket } from "@lucide/vue";
+import { Ticket, Info, AlertCircle } from "@lucide/vue";
 
+const route = useRoute();
 const { login, isLoading, errorMessage } = useAuth();
 
 const email = ref("");
 const password = ref("");
 
+// Ambil pesan redirect dari query URL (jika ada)
+const redirectMessage = computed(() => {
+  return typeof route.query.message === "string" ? route.query.message : "";
+});
+
 const handleSubmit = () => {
-  login({ email: email.value, password: password.value });
+  const redirectPath =
+    typeof route.query.redirect === "string" ? route.query.redirect : undefined;
+
+  login({ email: email.value, password: password.value }, redirectPath);
 };
 </script>
 
@@ -31,6 +40,21 @@ const handleSubmit = () => {
         {{ errorMessage }}
       </div>
 
+      <div
+        v-if="redirectMessage && !errorMessage"
+        class="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-900"
+      >
+        <Info class="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+        <p>{{ redirectMessage }}</p>
+      </div>
+
+      <div
+        v-if="errorMessage"
+        class="mb-4 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs leading-relaxed text-rose-800"
+      >
+        <AlertCircle class="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+        <p>{{ errorMessage }}</p>
+      </div>
       <form @submit.prevent="handleSubmit" class="space-y-4">
         <div>
           <label class="block text-sm font-medium text-slate-700 mb-1"

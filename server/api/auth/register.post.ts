@@ -4,10 +4,11 @@ import { z } from "zod";
 import { users } from "../../database/schema";
 
 const registerSchema = z.object({
-  name: z.string().min(2, "Nama minimal 2 karakter"),
-  email: z.string().email("Format email tidak valid"),
-  phone: z.string().min(9, "Nomor HP tidak valid").optional(),
+  name: z.string().min(2, "Nama minimal 2 karakter").max(100),
+  email: z.string().email("Format email tidak valid").max(150),
+  phone: z.string().max(20).optional(),
   password: z.string().min(6, "Password minimal 6 karakter"),
+  role: z.enum(["ATTENDEE", "ORGANIZER"]).default("ATTENDEE"),
 });
 
 export default defineEventHandler(async (event) => {
@@ -17,44 +18,39 @@ export default defineEventHandler(async (event) => {
   if (!parsed.success) {
     throw createError({
       statusCode: 400,
-      statusMessage: parsed.error.issues[0]?.message || "Input tidak valid",
+      statusMessage:
+        parsed.error.issues[0]?.message || "Data pendaftaran tidak valid.",
     });
   }
 
-  const { name, email, phone, password } = parsed.data;
-
-  const existingUser = await db.query.users.findFirst({
-    where: eq(users.email, email),
+  const existing = await db.query.users.findFirst({
+    where: eq(users.email, parsed.data.email),
   });
 
-  if (existingUser) {
+  if (existing) {
     throw createError({
       statusCode: 409,
-      statusMessage: "Email sudah terdaftar",
+      statusMessage:
+        "Email sudah terdaftar. Silakan gunakan email lain atau masuk.",
     });
   }
 
-  const passwordHash = await bcrypt.hash(password, 10);
+  const passwordHash = await bcrypt.hash(parsed.data.password, 10);
 
-  const [result] = await db.insert(users).values({
-    name,
-    email,
-    phone: phone || null,
+  const [inserted] = await db.insert(users).values({
+    name: parsed.data.name.trim(),
+    email: parsed.data.email.toLowerCase().trim(),
+    phone: parsed.data.phone?.trim() || null,
     passwordHash,
-    role: "ATTENDEE",
+    role: parsed.data.role,
   });
 
-  const user = {
-    id: Number(result.insertId),
-    name,
-    email,
-    role: "ATTENDEE" as const,
-  };
+  const userId = Number(inserted.insertId);
 
   const token = await signToken({
-    userId: user.id,
-    email: user.email,
-    role: user.role,
+    userId,
+    email: parsed.data.email.toLowerCase().trim(),
+    role: parsed.data.role,
   });
 
   setCookie(event, "auth_token", token, {
@@ -65,5 +61,12 @@ export default defineEventHandler(async (event) => {
     path: "/",
   });
 
-  return { user };
+  return {
+    user: {
+      id: userId,
+      name: parsed.data.name.trim(),
+      email: parsed.data.email.toLowerCase().trim(),
+      role: parsed.data.role,
+    },
+  };
 });

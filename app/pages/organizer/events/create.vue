@@ -17,6 +17,7 @@ import { EVENT_CATEGORIES, type EventCategory } from "#shared/constants/event";
 
 definePageMeta({
   layout: "organizer",
+  middleware: "organizer",
 });
 
 interface TicketForm {

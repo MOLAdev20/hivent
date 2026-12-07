@@ -9,10 +9,32 @@ import {
   X,
   ExternalLink,
   ArrowRight,
+  LogOut,
+  ChevronDown,
+  User,
 } from "@lucide/vue";
 
 const isSidebarOpen = ref(false);
+const isProfileMenuOpen = ref(false);
+const profileMenuRef = ref<HTMLElement | null>(null);
 const route = useRoute();
+const { logout, isLoading: isLoggingOut } = useAuth();
+
+// Ambil data profil EO yang sedang login
+const { data: authData } = await useFetch<{
+  user: { id: number; name: string; email: string; role: string } | null;
+}>("/api/auth/me");
+
+const currentUser = computed(() => authData.value?.user);
+
+const userInitials = computed(() => {
+  const name = currentUser.value?.name || "EO";
+  return name
+    .split(" ")
+    .slice(0, 2)
+    .map((n) => n[0]?.toUpperCase())
+    .join("");
+});
 
 const navigation = [
   { name: "Ringkasan", href: "/organizer", icon: LayoutDashboard },
@@ -26,6 +48,24 @@ const isActive = (href: string) => {
   if (href === "/organizer") return route.path === "/organizer";
   return route.path.startsWith(href);
 };
+
+const handleClickOutside = (e: MouseEvent) => {
+  if (
+    profileMenuRef.value &&
+    !profileMenuRef.value.contains(e.target as Node)
+  ) {
+    isProfileMenuOpen.value = false;
+  }
+};
+
+const handleLogout = async () => {
+  isProfileMenuOpen.value = false;
+  isSidebarOpen.value = false;
+  await logout();
+};
+
+onMounted(() => document.addEventListener("click", handleClickOutside));
+onUnmounted(() => document.removeEventListener("click", handleClickOutside));
 </script>
 
 <template>
@@ -103,14 +143,14 @@ const isActive = (href: string) => {
         </NuxtLink>
       </nav>
 
-      <!-- Mini Escrow Info Card -->
-      <div class="p-4">
+      <!-- Bottom Sidebar: Escrow Card & Logout Button -->
+      <div class="space-y-3 border-t border-stone-100 p-4">
         <div class="rounded-xl border border-stone-200/80 bg-stone-50 p-3.5">
           <div class="flex items-center justify-between text-xs text-stone-500">
             <span>Dana Rekber Tertahan</span>
             <span class="inline-block h-2 w-2 rounded-full bg-amber-500" />
           </div>
-          <p class="mt-1 text-base font-bold text-stone-900">Rp 14.250.000</p>
+          <p class="mt-1 text-base font-bold text-stone-900">Rp 0</p>
           <NuxtLink
             to="/organizer/finance"
             class="mt-2 inline-flex items-center gap-1 text-xs font-medium text-emerald-800 hover:text-emerald-950"
@@ -119,6 +159,16 @@ const isActive = (href: string) => {
             <ArrowRight class="h-3.5 w-3.5" />
           </NuxtLink>
         </div>
+
+        <button
+          type="button"
+          :disabled="isLoggingOut"
+          class="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50 transition-colors"
+          @click="handleLogout"
+        >
+          <LogOut class="h-4 w-4" />
+          {{ isLoggingOut ? "Keluar..." : "Keluar dari Akun" }}
+        </button>
       </div>
     </aside>
 
@@ -155,21 +205,74 @@ const isActive = (href: string) => {
 
           <div class="hidden h-5 w-px bg-stone-200 sm:block" />
 
-          <!-- Organizer Profile Pill -->
-          <div class="flex items-center gap-2.5">
-            <div class="hidden text-right md:block">
-              <p class="text-xs font-semibold text-stone-900">
-                Karsa Kreatif EO
-              </p>
-              <p class="text-[11px] font-medium text-emerald-700">
-                Terverifikasi
-              </p>
-            </div>
-            <div
-              class="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-900 ring-1 ring-emerald-800/15"
+          <!-- Organizer Profile Dropdown -->
+          <div ref="profileMenuRef" class="relative">
+            <button
+              type="button"
+              class="flex items-center gap-2.5 rounded-xl p-1.5 hover:bg-stone-100/80 transition-colors"
+              @click.stop="isProfileMenuOpen = !isProfileMenuOpen"
             >
-              KK
-            </div>
+              <div class="hidden text-right md:block">
+                <p class="text-xs font-semibold text-stone-900">
+                  {{ currentUser?.name || "Event Organizer" }}
+                </p>
+                <p class="text-[11px] font-medium text-emerald-700">
+                  Organizer
+                </p>
+              </div>
+              <div
+                class="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-900 ring-1 ring-emerald-800/15"
+              >
+                {{ userInitials }}
+              </div>
+              <ChevronDown class="h-4 w-4 text-stone-400" />
+            </button>
+
+            <Transition
+              enter-active-class="transition duration-150 ease-out"
+              enter-from-class="opacity-0 scale-95 -translate-y-1"
+              enter-to-class="opacity-100 scale-100 translate-y-0"
+              leave-active-class="transition duration-100 ease-in"
+              leave-from-class="opacity-100 scale-100 translate-y-0"
+              leave-to-class="opacity-0 scale-95 -translate-y-1"
+            >
+              <div
+                v-if="isProfileMenuOpen"
+                class="absolute right-0 z-40 mt-2 w-56 origin-top-right divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-lg ring-1 ring-stone-900/5"
+              >
+                <div class="px-3 py-2">
+                  <p class="truncate text-xs font-bold text-stone-900">
+                    {{ currentUser?.name || "Event Organizer" }}
+                  </p>
+                  <p class="truncate text-[11px] text-stone-500">
+                    {{ currentUser?.email || "" }}
+                  </p>
+                </div>
+
+                <div class="py-1">
+                  <NuxtLink
+                    to="/organizer/settings"
+                    class="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-100 transition-colors"
+                    @click="isProfileMenuOpen = false"
+                  >
+                    <User class="h-4 w-4 text-stone-400" />
+                    Pengaturan Akun EO
+                  </NuxtLink>
+                </div>
+
+                <div class="py-1">
+                  <button
+                    type="button"
+                    :disabled="isLoggingOut"
+                    class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
+                    @click="handleLogout"
+                  >
+                    <LogOut class="h-4 w-4" />
+                    {{ isLoggingOut ? "Sedang keluar..." : "Keluar" }}
+                  </button>
+                </div>
+              </div>
+            </Transition>
           </div>
         </div>
       </header>

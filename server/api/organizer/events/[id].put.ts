@@ -27,7 +27,7 @@ interface UpdateEventBody {
 }
 
 export default defineEventHandler(async (event) => {
-  const organizerId = event.context.user?.id ?? 1;
+  const organizerId = event.context.user.id;
   const eventId = Number(getRouterParam(event, "id"));
 
   if (!eventId || Number.isNaN(eventId)) {

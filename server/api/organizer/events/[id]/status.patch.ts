@@ -2,7 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { events } from "../../../../database/schema";
 
 export default defineEventHandler(async (event) => {
-  const organizerId = event.context.user?.id ?? 1;
+  const organizerId = event.context.user.id;
   const eventId = Number(getRouterParam(event, "id"));
   const body = await readBody<{ status: "draft" | "published" | "cancelled" }>(
     event,

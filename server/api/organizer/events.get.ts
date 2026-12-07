@@ -3,7 +3,7 @@ import { events, ticketTypes } from "../../database/schema";
 
 export default defineEventHandler(async (event) => {
   // Ambil user_id dari session/auth context (fallback ke ID 1 saat dev)
-  const organizerId = event.context.user?.id ?? 1;
+  const organizerId = event.context.user.id;
 
   // 1. Ambil daftar event milik organizer
   const organizerEvents = await db

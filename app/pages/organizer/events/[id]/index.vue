@@ -13,14 +13,17 @@ import {
   ImagePlus,
   Upload,
   Loader2,
-  Wallet,
   Users,
   Eye,
   EyeOff,
   Ban,
+  FileText,
+  QrCode,
+  UserCheck,
+  Layers,
   MoreVertical,
 } from "@lucide/vue";
-import { EVENT_CATEGORIES, type EventCategory } from "#shared/constants/event";
+import { type EventCategory } from "#shared/constants/event";
 
 definePageMeta({
   layout: "organizer",
@@ -58,33 +61,78 @@ interface EventDetailResponse {
   summary: {
     ticketsSold: number;
     totalQuota: number;
-    grossRevenue: number;
+    remainingQuota: number;
+    checkedInCount: number;
   };
 }
 
 const route = useRoute();
-const eventId = route.params.id;
+const eventId = Number(route.params.id);
+const headers = useRequestHeaders(["cookie"]);
 
 const {
   data: eventData,
   refresh,
   error,
-} = await useFetch<EventDetailResponse>(`/api/organizer/events/${eventId}`);
+} = await useFetch<EventDetailResponse>(`/api/organizer/events/${eventId}`, {
+  headers,
+});
 
-// Floating Option Menu State
-const isMenuOpen = ref(false);
-const menuRef = ref<HTMLElement | null>(null);
+// Tab State & Directional Sliding-Fade Transition
+const activeTab = ref<"detail" | "checkin">(
+  route.query.tab === "checkin" ? "checkin" : "detail",
+);
+const transitionName = ref<"slide-left" | "slide-right">("slide-left");
+
+const switchTab = (target: "detail" | "checkin") => {
+  if (activeTab.value === target) return;
+  transitionName.value = target === "checkin" ? "slide-left" : "slide-right";
+  activeTab.value = target;
+};
+
+// Floating Action Menu State
+const isActionMenuOpen = ref(false);
+const actionMenuRef = ref<HTMLElement | null>(null);
 
 const handleClickOutside = (e: MouseEvent) => {
-  if (menuRef.value && !menuRef.value.contains(e.target as Node)) {
-    isMenuOpen.value = false;
+  if (actionMenuRef.value && !actionMenuRef.value.contains(e.target as Node)) {
+    isActionMenuOpen.value = false;
   }
 };
 
-onMounted(() => document.addEventListener("click", handleClickOutside));
-onUnmounted(() => document.removeEventListener("click", handleClickOutside));
+onMounted(() => {
+  document.addEventListener("click", handleClickOutside);
+});
 
-// State Banner Once Upload & Preview (Supabase)
+onUnmounted(() => {
+  document.removeEventListener("click", handleClickOutside);
+});
+
+const occupancyPercent = computed(() => {
+  if (!eventData.value?.summary.totalQuota) return 0;
+  return Math.min(
+    100,
+    Math.round(
+      (eventData.value.summary.ticketsSold /
+        eventData.value.summary.totalQuota) *
+        100,
+    ),
+  );
+});
+
+const checkInPercent = computed(() => {
+  if (!eventData.value?.summary.ticketsSold) return 0;
+  return Math.min(
+    100,
+    Math.round(
+      (eventData.value.summary.checkedInCount /
+        eventData.value.summary.ticketsSold) *
+        100,
+    ),
+  );
+});
+
+// State Banner Once Upload & Preview
 const fileInput = ref<HTMLInputElement | null>(null);
 const selectedFile = ref<File | null>(null);
 const previewUrl = ref<string | null>(null);
@@ -146,8 +194,8 @@ const uploadBanner = async () => {
 const isUpdatingStatus = ref(false);
 const changeStatus = async (newStatus: "draft" | "published" | "cancelled") => {
   if (!eventData.value || isUpdatingStatus.value) return;
-  isMenuOpen.value = false;
   isUpdatingStatus.value = true;
+  isActionMenuOpen.value = false;
   try {
     await $fetch(`/api/organizer/events/${eventId}/status`, {
       method: "PATCH",
@@ -168,35 +216,8 @@ const copyPublicLink = async () => {
   isCopied.value = true;
   setTimeout(() => {
     isCopied.value = false;
-    isMenuOpen.value = false;
+    isActionMenuOpen.value = false;
   }, 1200);
-};
-
-const categoryLabel = computed(() => {
-  if (!eventData.value) return "";
-  return (
-    EVENT_CATEGORIES.find((c) => c.value === eventData.value?.category)
-      ?.label ?? eventData.value.category
-  );
-});
-
-const statusConfig: Record<EventStatus, { label: string; classes: string }> = {
-  published: {
-    label: "Tayang",
-    classes: "bg-emerald-50 text-emerald-800 ring-emerald-600/20",
-  },
-  draft: {
-    label: "Draft",
-    classes: "bg-amber-50 text-amber-800 ring-amber-600/20",
-  },
-  completed: {
-    label: "Selesai",
-    classes: "bg-stone-100 text-stone-700 ring-stone-500/20",
-  },
-  cancelled: {
-    label: "Dibatalkan",
-    classes: "bg-rose-50 text-rose-700 ring-rose-600/20",
-  },
 };
 
 const formatDateTime = (iso: string) => {
@@ -239,9 +260,9 @@ const formatRupiah = (amount: number | string) => {
   </div>
 
   <div v-else-if="eventData" class="space-y-6 pb-16">
-    <!-- Top Navigation & Title + Floating Option Menu -->
+    <!-- Top Navigation & Header -->
     <div class="flex items-start justify-between gap-4">
-      <div class="space-y-2">
+      <div class="space-y-1.5">
         <NuxtLink
           to="/organizer/events"
           class="inline-flex items-center gap-1.5 text-xs font-medium text-stone-500 hover:text-stone-900 transition-colors"
@@ -250,37 +271,23 @@ const formatRupiah = (amount: number | string) => {
           Kembali ke Acara Saya
         </NuxtLink>
 
-        <div class="flex flex-wrap items-center gap-2.5">
-          <h1 class="text-2xl font-bold tracking-tight text-stone-900">
-            {{ eventData.title }}
-          </h1>
-          <span
-            :class="[
-              'inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-semibold ring-1',
-              statusConfig[eventData.status].classes,
-            ]"
-          >
-            {{ statusConfig[eventData.status].label }}
-          </span>
-          <span
-            class="rounded-lg bg-stone-200/70 px-2.5 py-1 text-xs font-medium text-stone-700"
-          >
-            {{ categoryLabel }}
-          </span>
-        </div>
+        <h1 class="text-2xl font-bold tracking-tight text-stone-900">
+          {{ eventData.title }}
+        </h1>
       </div>
 
-      <!-- Three Dots Option Button & Floating Menu -->
-      <div ref="menuRef" class="relative shrink-0 pt-5">
+      <!-- Floating Action Menu Trigger (Three Dots) -->
+      <div ref="actionMenuRef" class="relative shrink-0 pt-5">
         <button
           type="button"
-          class="flex h-10 w-10 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-700 shadow-xs hover:bg-stone-50 focus:outline-none focus:ring-2 focus:ring-emerald-700/20 transition-colors"
-          aria-label="Opsi acara"
-          @click.stop="isMenuOpen = !isMenuOpen"
+          aria-label="Menu Kontrol Acara"
+          class="flex h-9 w-9 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-600 shadow-2xs hover:bg-stone-50 hover:text-stone-900 transition-colors"
+          @click.stop="isActionMenuOpen = !isActionMenuOpen"
         >
-          <MoreVertical class="h-5 w-5" />
+          <MoreVertical class="h-4 w-4" />
         </button>
 
+        <!-- Dropdown Floating Menu -->
         <Transition
           enter-active-class="transition duration-150 ease-out"
           enter-from-class="opacity-0 scale-95 -translate-y-1"
@@ -290,19 +297,54 @@ const formatRupiah = (amount: number | string) => {
           leave-to-class="opacity-0 scale-95 -translate-y-1"
         >
           <div
-            v-if="isMenuOpen"
-            class="absolute right-0 z-30 mt-2 w-56 origin-top-right divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-lg ring-1 ring-stone-900/5"
+            v-if="isActionMenuOpen"
+            class="absolute right-0 z-30 mt-2 w-52 origin-top-right divide-y divide-stone-100 rounded-2xl border border-stone-200/90 bg-white p-1.5 shadow-lg"
           >
-            <div class="py-1">
-              <!-- Publikasikan / Draft -->
+            <div class="space-y-0.5 pb-1">
+              <button
+                type="button"
+                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-stone-700 hover:bg-stone-100 transition-colors"
+                @click="copyPublicLink"
+              >
+                <Check v-if="isCopied" class="h-4 w-4 text-emerald-700" />
+                <Copy v-else class="h-4 w-4 text-stone-400" />
+                {{ isCopied ? "Tautan Disalin!" : "Salin Link Acara" }}
+              </button>
+
+              <NuxtLink
+                :to="`/events/${eventData.slug}`"
+                target="_blank"
+                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100 transition-colors"
+                @click="isActionMenuOpen = false"
+              >
+                <ExternalLink class="h-4 w-4 text-stone-400" />
+                Lihat Halaman Publik
+              </NuxtLink>
+
+              <NuxtLink
+                :to="`/organizer/events/${eventData.id}/edit`"
+                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100 transition-colors"
+                @click="isActionMenuOpen = false"
+              >
+                <SquarePen class="h-4 w-4 text-stone-400" />
+                Edit Info Acara
+              </NuxtLink>
+            </div>
+
+            <div
+              v-if="
+                eventData.status === 'draft' || eventData.status === 'published'
+              "
+              class="pt-1"
+            >
               <button
                 v-if="eventData.status === 'draft'"
                 type="button"
                 :disabled="isUpdatingStatus"
-                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-emerald-800 hover:bg-emerald-50 transition-colors"
+                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50 transition-colors"
                 @click="changeStatus('published')"
               >
-                <Eye class="h-4 w-4" />
+                <Eye class="h-4 w-4 text-emerald-700" />
                 Publikasikan Acara
               </button>
 
@@ -310,64 +352,11 @@ const formatRupiah = (amount: number | string) => {
                 v-else-if="eventData.status === 'published'"
                 type="button"
                 :disabled="isUpdatingStatus"
-                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-amber-800 hover:bg-amber-50 transition-colors"
+                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-amber-800 hover:bg-amber-50 disabled:opacity-50 transition-colors"
                 @click="changeStatus('draft')"
               >
-                <EyeOff class="h-4 w-4" />
+                <EyeOff class="h-4 w-4 text-amber-600" />
                 Tarik ke Draft
-              </button>
-
-              <!-- Edit Info -->
-              <NuxtLink
-                :to="`/organizer/events/${eventData.id}/edit`"
-                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-100 transition-colors"
-              >
-                <SquarePen class="h-4 w-4 text-stone-400" />
-                Edit Detail Acara
-              </NuxtLink>
-            </div>
-
-            <div class="py-1">
-              <!-- Salin Link -->
-              <button
-                type="button"
-                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-stone-700 hover:bg-stone-100 transition-colors"
-                @click="copyPublicLink"
-              >
-                <Check v-if="isCopied" class="h-4 w-4 text-emerald-700" />
-                <Copy v-else class="h-4 w-4 text-stone-400" />
-                {{
-                  isCopied ? "Tautan Berhasil Disalin" : "Salin Tautan Acara"
-                }}
-              </button>
-
-              <!-- Preview Halaman Publik -->
-              <NuxtLink
-                :to="`/events/${eventData.slug}`"
-                target="_blank"
-                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-stone-700 hover:bg-stone-100 transition-colors"
-              >
-                <ExternalLink class="h-4 w-4 text-stone-400" />
-                Lihat Halaman Publik
-              </NuxtLink>
-            </div>
-
-            <!-- Danger Action -->
-            <div
-              v-if="
-                eventData.status !== 'cancelled' &&
-                eventData.status !== 'completed'
-              "
-              class="py-1"
-            >
-              <button
-                type="button"
-                :disabled="isUpdatingStatus"
-                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
-                @click="changeStatus('cancelled')"
-              >
-                <Ban class="h-4 w-4" />
-                Batalkan Acara
               </button>
             </div>
           </div>
@@ -375,322 +364,478 @@ const formatRupiah = (amount: number | string) => {
       </div>
     </div>
 
-    <!-- TOP BANNER HERO (Wide, Compact Height, Once Upload & Preview) -->
-    <section
-      class="overflow-hidden rounded-2xl border border-stone-200/90 bg-white"
-    >
-      <input
-        ref="fileInput"
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        class="hidden"
-        @change="handleFileSelect"
-      />
-
-      <div class="relative h-48 w-full bg-stone-100 sm:h-60">
-        <template v-if="previewUrl || eventData.bannerUrl">
-          <img
-            :src="previewUrl || eventData.bannerUrl!"
-            alt="Banner Acara"
-            class="h-full w-full object-cover"
-          />
-
-          <!-- Overlay Controls -->
-          <div
-            class="absolute inset-0 bg-gradient-to-t from-stone-950/55 via-transparent to-transparent"
-          />
-
-          <span
-            v-if="previewUrl"
-            class="absolute left-4 top-4 rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-bold text-white shadow-sm"
-          >
-            Preview Banner Baru
-          </span>
-
-          <div class="absolute bottom-4 right-4 flex items-center gap-2">
-            <template v-if="previewUrl">
-              <button
-                type="button"
-                :disabled="isUploadingBanner"
-                class="rounded-xl bg-white/90 px-3.5 py-2 text-xs font-semibold text-stone-800 backdrop-blur-sm hover:bg-white transition-colors"
-                @click="cancelPreview"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                :disabled="isUploadingBanner"
-                class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-900 disabled:opacity-60 transition-colors"
-                @click="uploadBanner"
-              >
-                <Loader2
-                  v-if="isUploadingBanner"
-                  class="h-3.5 w-3.5 animate-spin"
-                />
-                <Upload v-else class="h-3.5 w-3.5" />
-                {{ isUploadingBanner ? "Mengunggah..." : "Simpan Banner" }}
-              </button>
-            </template>
-
-            <button
-              v-else
-              type="button"
-              class="inline-flex items-center gap-1.5 rounded-xl bg-stone-900/80 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-sm hover:bg-stone-900 transition-colors"
-              @click="fileInput?.click()"
-            >
-              <ImagePlus class="h-3.5 w-3.5" />
-              Ganti Banner
-            </button>
-          </div>
-        </template>
-
-        <!-- Empty Banner State -->
+    <!-- Tab Bar Navigation -->
+    <div class="border-b border-stone-200">
+      <nav class="flex gap-6" aria-label="Tabs">
         <button
-          v-else
           type="button"
-          class="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center text-stone-500 hover:bg-stone-200/50 transition-colors"
-          @click="fileInput?.click()"
+          :class="[
+            'relative inline-flex items-center gap-2 border-b-2 pb-3.5 text-sm font-semibold transition-colors',
+            activeTab === 'detail'
+              ? 'border-emerald-800 text-emerald-900'
+              : 'border-transparent text-stone-500 hover:text-stone-800',
+          ]"
+          @click="switchTab('detail')"
         >
-          <div
-            class="flex h-11 w-11 items-center justify-center rounded-full bg-white text-emerald-800 shadow-xs ring-1 ring-stone-200"
-          >
-            <ImagePlus class="h-5 w-5" />
-          </div>
-          <div>
-            <p class="text-xs font-bold text-stone-800">Unggah Banner Acara</p>
-            <p class="mt-0.5 text-[11px] text-stone-400">
-              Rekomendasi lebar rasio 16:9 • JPG, PNG, WebP (Maks. 3MB)
-            </p>
-          </div>
+          <FileText class="h-4 w-4" />
+          Detail Acara
         </button>
-      </div>
 
-      <div
-        v-if="bannerError"
-        class="border-t border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700"
-      >
-        {{ bannerError }}
-      </div>
-    </section>
-
-    <!-- KPI Summary Row -->
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-      <div class="rounded-2xl border border-stone-200/90 bg-white p-5">
-        <div
-          class="flex items-center justify-between text-xs font-medium text-stone-500"
+        <button
+          type="button"
+          :class="[
+            'relative inline-flex items-center gap-2 border-b-2 pb-3.5 text-sm font-semibold transition-colors',
+            activeTab === 'checkin'
+              ? 'border-emerald-800 text-emerald-900'
+              : 'border-transparent text-stone-500 hover:text-stone-800',
+          ]"
+          @click="switchTab('checkin')"
         >
-          <span>Tiket Terjual</span>
-          <Users class="h-4 w-4 text-emerald-800" />
-        </div>
-        <p class="mt-2 text-2xl font-bold text-stone-900">
-          {{ eventData.summary.ticketsSold }}
-          <span class="text-sm font-normal text-stone-400"
-            >/ {{ eventData.summary.totalQuota }}</span
-          >
-        </p>
-      </div>
-
-      <div class="rounded-2xl border border-stone-200/90 bg-white p-5">
-        <div
-          class="flex items-center justify-between text-xs font-medium text-stone-500"
-        >
-          <span>Dana Masuk Rekber</span>
-          <Wallet class="h-4 w-4 text-emerald-800" />
-        </div>
-        <p class="mt-2 text-2xl font-bold text-emerald-800">
-          {{ formatRupiah(eventData.summary.grossRevenue) }}
-        </p>
-      </div>
-
-      <div class="rounded-2xl border border-stone-200/90 bg-white p-5">
-        <div
-          class="flex items-center justify-between text-xs font-medium text-stone-500"
-        >
-          <span>Jadwal Pencairan Rekber</span>
-          <Calendar class="h-4 w-4 text-amber-600" />
-        </div>
-        <p class="mt-2 text-sm font-bold text-stone-900">
-          Setelah {{ formatDateTime(eventData.endDatetime) }} WIB
-        </p>
-      </div>
+          <QrCode class="h-4 w-4" />
+          Check-in & Peserta
+        </button>
+      </nav>
     </div>
 
-    <!-- Description & Location Grid -->
-    <div class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
-      <!-- Deskripsi & Syarat Ketentuan (8 cols) -->
-      <section
-        class="rounded-2xl border border-stone-200/90 bg-white p-6 lg:col-span-8"
-      >
-        <div class="mb-4 border-b border-stone-100 pb-3.5">
-          <h2 class="text-base font-bold text-stone-900">
-            Deskripsi & Syarat Ketentuan
-          </h2>
-        </div>
-
-        <div
-          class="hivent-rich-content text-sm leading-relaxed text-stone-700"
-          v-html="eventData.description"
-        />
-      </section>
-
-      <!-- Info Waktu, Lokasi & Kontak (4 cols) -->
-      <section
-        class="rounded-2xl border border-stone-200/90 bg-white p-5 space-y-4 lg:col-span-4"
-      >
-        <h2 class="text-sm font-bold text-stone-900">Waktu & Lokasi</h2>
-
-        <div class="space-y-3.5 text-xs">
-          <div class="flex items-start gap-2.5">
-            <Calendar class="mt-0.5 h-4 w-4 shrink-0 text-emerald-800" />
-            <div>
-              <p class="font-semibold text-stone-900">Mulai</p>
-              <p class="text-stone-500">
-                {{ formatDateTime(eventData.startDatetime) }} WIB
-              </p>
-              <p class="mt-1.5 font-semibold text-stone-900">Selesai</p>
-              <p class="text-stone-500">
-                {{ formatDateTime(eventData.endDatetime) }} WIB
-              </p>
-            </div>
-          </div>
-
-          <div
-            class="border-t border-stone-100 pt-3.5 flex items-start gap-2.5"
+    <!-- Sliding Fade Tab Content -->
+    <div class="overflow-x-hidden">
+      <Transition :name="transitionName" mode="out-in">
+        <!-- TAB 1: DETAIL ACARA -->
+        <div v-if="activeTab === 'detail'" key="detail" class="space-y-6">
+          <!-- TOP BANNER CARD (Full Fill Cover) -->
+          <section
+            class="overflow-hidden rounded-2xl border border-stone-200/90 bg-white"
           >
-            <Globe
-              v-if="eventData.locationType === 'online'"
-              class="mt-0.5 h-4 w-4 shrink-0 text-emerald-800"
+            <input
+              ref="fileInput"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              class="hidden"
+              @change="handleFileSelect"
             />
-            <MapPin v-else class="mt-0.5 h-4 w-4 shrink-0 text-emerald-800" />
-            <div class="min-w-0">
-              <p class="font-semibold text-stone-900">
-                {{
-                  eventData.locationType === "online"
-                    ? "Online Event"
-                    : eventData.venueName || "Lokasi Offline"
-                }}
-              </p>
-              <p v-if="eventData.city" class="text-stone-600">
-                {{ eventData.city }}
-              </p>
-              <p
-                v-if="eventData.address"
-                class="mt-0.5 leading-relaxed text-stone-500"
-              >
-                {{ eventData.address }}
-              </p>
-              <a
-                v-if="eventData.mapsUrl"
-                :href="eventData.mapsUrl"
-                target="_blank"
-                class="mt-1.5 inline-flex items-center gap-1 font-semibold text-emerald-800 hover:underline"
-              >
-                Buka di Google Maps
-                <ExternalLink class="h-3 w-3" />
-              </a>
-            </div>
-          </div>
 
-          <div
-            class="border-t border-stone-100 pt-3.5 flex items-start gap-2.5"
-          >
-            <Phone class="mt-0.5 h-4 w-4 shrink-0 text-emerald-800" />
-            <div>
-              <p class="font-semibold text-stone-900">Kontak Panitia</p>
-              <p class="text-stone-600">{{ eventData.contactInfo }}</p>
-            </div>
-          </div>
-        </div>
-      </section>
-    </div>
-
-    <!-- BOTTOM SECTION: Kategori Tiket (Grid Kolom dengan Desain Robekan Tiket) -->
-    <section class="space-y-4 pt-2">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <Ticket class="h-5 w-5 text-emerald-800" />
-          <h2 class="text-base font-bold text-stone-900">
-            Kategori & Kuota Tiket
-          </h2>
-        </div>
-        <span
-          class="rounded-lg bg-stone-200/70 px-2.5 py-1 text-xs font-semibold text-stone-700"
-        >
-          {{ eventData.tickets.length }} Jenis Tiket
-        </span>
-      </div>
-
-      <div class="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-        <div
-          v-for="ticket in eventData.tickets"
-          :key="ticket.id"
-          class="flex flex-col overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-xs"
-        >
-          <!-- Bagian Atas Tiket -->
-          <div class="flex-1 p-5">
-            <div class="flex items-start justify-between gap-2">
-              <span
-                class="rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800"
-              >
-                E-Ticket Pass
-              </span>
-              <span class="text-[11px] font-medium text-stone-400">
-                Maks. {{ ticket.maxPurchase }}/order
-              </span>
-            </div>
-
-            <h3 class="mt-3 line-clamp-2 text-base font-bold text-stone-900">
-              {{ ticket.name }}
-            </h3>
-
-            <p
-              class="mt-3 text-xl font-extrabold tracking-tight text-emerald-800"
+            <div
+              class="relative flex h-56 w-full items-center justify-center overflow-hidden bg-stone-100 sm:h-72"
             >
-              {{ formatRupiah(ticket.price) }}
-            </p>
-          </div>
+              <img
+                v-if="previewUrl || eventData.bannerUrl"
+                :src="previewUrl || eventData.bannerUrl!"
+                :alt="eventData.title"
+                class="h-full w-full object-cover object-center"
+              />
 
-          <!-- Garis Sobekan Tiket (Perforation Divider + Coakan Kiri Kanan) -->
-          <div class="relative flex items-center">
-            <div
-              class="h-5 w-5 -ml-2.5 shrink-0 rounded-full border border-stone-200/90 bg-stone-50"
-            />
-            <div class="w-full border-t-2 border-dashed border-stone-200" />
-            <div
-              class="h-5 w-5 -mr-2.5 shrink-0 rounded-full border border-stone-200/90 bg-stone-50"
-            />
-          </div>
-
-          <!-- Bagian Sobekan Bawah (Stub Kuota) -->
-          <div
-            class="flex items-center justify-between bg-stone-50/60 px-5 py-3.5 text-xs"
-          >
-            <span class="font-medium text-stone-500">Kuota Terjual</span>
-            <div class="flex items-center gap-2">
-              <span class="font-bold text-stone-900">
-                {{ ticket.sold }}
-                <span class="font-normal text-stone-400"
-                  >/ {{ ticket.quota }}</span
-                >
-              </span>
-              <span
-                class="rounded bg-stone-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-stone-700"
+              <button
+                v-else
+                type="button"
+                class="flex flex-col items-center justify-center gap-2 text-center text-stone-500 hover:text-stone-800 transition-colors"
+                @click="fileInput?.click()"
               >
-                {{
-                  ticket.quota > 0
-                    ? Math.round((ticket.sold / ticket.quota) * 100)
-                    : 0
-                }}%
+                <div
+                  class="flex h-11 w-11 items-center justify-center rounded-full bg-white text-emerald-800 shadow-xs"
+                >
+                  <ImagePlus class="h-5 w-5" />
+                </div>
+                <span class="text-xs font-semibold text-stone-800"
+                  >Pilih Gambar Banner Acara</span
+                >
+                <span class="text-[11px] text-stone-400"
+                  >Rekomendasi 1280 × 720 px • Maks. 3MB</span
+                >
+              </button>
+
+              <!-- Badge Preview Belum Disimpan -->
+              <span
+                v-if="previewUrl"
+                class="absolute left-3 top-3 rounded-md bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs"
+              >
+                Preview Belum Disimpan
               </span>
+
+              <!-- Overlay Action Controls (Bottom Right) -->
+              <div
+                v-if="previewUrl"
+                class="absolute bottom-3 right-3 flex items-center gap-2 rounded-xl bg-white/95 p-1.5 shadow-sm backdrop-blur-xs"
+              >
+                <button
+                  type="button"
+                  :disabled="isUploadingBanner"
+                  class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-900 disabled:opacity-50 transition-colors"
+                  @click="uploadBanner"
+                >
+                  <Loader2
+                    v-if="isUploadingBanner"
+                    class="h-3.5 w-3.5 animate-spin"
+                  />
+                  <Upload v-else class="h-3.5 w-3.5" />
+                  {{ isUploadingBanner ? "Mengunggah..." : "Simpan Banner" }}
+                </button>
+                <button
+                  type="button"
+                  :disabled="isUploadingBanner"
+                  class="rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-semibold text-stone-600 hover:bg-stone-50"
+                  @click="cancelPreview"
+                >
+                  Batal
+                </button>
+              </div>
+
+              <button
+                v-else-if="eventData.bannerUrl"
+                type="button"
+                class="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-xl border border-stone-200/90 bg-white/95 px-3 py-1.5 text-xs font-semibold text-stone-700 shadow-xs backdrop-blur-xs hover:bg-white transition-colors"
+                @click="fileInput?.click()"
+              >
+                <ImagePlus class="h-3.5 w-3.5 text-emerald-800" />
+                Ganti Banner
+              </button>
+            </div>
+
+            <div
+              v-if="bannerError"
+              class="border-t border-rose-100 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-600"
+            >
+              {{ bannerError }}
+            </div>
+          </section>
+
+          <!-- TWO-COLUMN BODY BELOW BANNER -->
+          <div class="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+            <!-- LEFT COLUMN (7 Cols): Score Cards + Deskripsi Event -->
+            <div class="space-y-6 lg:col-span-7">
+              <!-- Operational Score Cards -->
+              <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <!-- Card 1: Tiket Terjual -->
+                <div
+                  class="rounded-2xl border border-stone-200/90 bg-white p-4"
+                >
+                  <div
+                    class="flex items-center justify-between text-xs font-medium text-stone-500"
+                  >
+                    <span>Tiket Terjual</span>
+                    <Users class="h-4 w-4 text-emerald-800" />
+                  </div>
+                  <p class="mt-2 text-xl font-bold text-stone-900">
+                    {{ eventData.summary.ticketsSold }}
+                    <span class="text-xs font-normal text-stone-400"
+                      >/ {{ eventData.summary.totalQuota }}</span
+                    >
+                  </p>
+                  <p class="mt-1 text-[11px] font-medium text-emerald-800">
+                    {{ occupancyPercent }}% kapasitas terisi
+                  </p>
+                </div>
+
+                <!-- Card 2: Sisa Kuota -->
+                <div
+                  class="rounded-2xl border border-stone-200/90 bg-white p-4"
+                >
+                  <div
+                    class="flex items-center justify-between text-xs font-medium text-stone-500"
+                  >
+                    <span>Sisa Kuota</span>
+                    <Layers class="h-4 w-4 text-amber-600" />
+                  </div>
+                  <p class="mt-2 text-xl font-bold text-stone-900">
+                    {{ eventData.summary.remainingQuota }}
+                    <span class="text-xs font-normal text-stone-400"
+                      >tiket</span
+                    >
+                  </p>
+                  <p class="mt-1 text-[11px] text-stone-500">
+                    {{
+                      eventData.summary.remainingQuota === 0
+                        ? "Semua tiket habis terjual"
+                        : "Tersedia untuk publik"
+                    }}
+                  </p>
+                </div>
+
+                <!-- Card 3: Peserta Check-in -->
+                <div
+                  class="rounded-2xl border border-stone-200/90 bg-white p-4"
+                >
+                  <div
+                    class="flex items-center justify-between text-xs font-medium text-stone-500"
+                  >
+                    <span>Sudah Check-in</span>
+                    <UserCheck class="h-4 w-4 text-emerald-800" />
+                  </div>
+                  <p class="mt-2 text-xl font-bold text-emerald-800">
+                    {{ eventData.summary.checkedInCount }}
+                    <span class="text-xs font-normal text-stone-400"
+                      >/ {{ eventData.summary.ticketsSold }}</span
+                    >
+                  </p>
+                  <p class="mt-1 text-[11px] text-stone-500">
+                    {{ checkInPercent }}% peserta hadir
+                  </p>
+                </div>
+              </div>
+
+              <!-- Deskripsi & Syarat Ketentuan (Rich Text Output) -->
+              <section
+                class="rounded-2xl border border-stone-200/90 bg-white p-6"
+              >
+                <div class="mb-4 border-b border-stone-100 pb-3.5">
+                  <h2 class="text-base font-bold text-stone-900">
+                    Deskripsi & Syarat Ketentuan
+                  </h2>
+                </div>
+
+                <div
+                  class="hivent-rich-content text-sm leading-relaxed text-stone-700"
+                  v-html="eventData.description"
+                />
+              </section>
+            </div>
+
+            <!-- RIGHT COLUMN (5 Cols): Waktu & Lokasi + Daftar Tiket Bergelombang -->
+            <div class="space-y-6 lg:col-span-5">
+              <!-- Info Waktu, Lokasi & Kontak -->
+              <section
+                class="rounded-2xl border border-stone-200/90 bg-white p-5 space-y-4"
+              >
+                <h2 class="text-sm font-bold text-stone-900">Waktu & Lokasi</h2>
+
+                <div class="space-y-3.5 text-xs">
+                  <div class="flex items-start gap-2.5">
+                    <Calendar
+                      class="mt-0.5 h-4 w-4 shrink-0 text-emerald-800"
+                    />
+                    <div>
+                      <p class="font-semibold text-stone-900">Mulai</p>
+                      <p class="text-stone-500">
+                        {{ formatDateTime(eventData.startDatetime) }} WIB
+                      </p>
+                      <p class="mt-1.5 font-semibold text-stone-900">Selesai</p>
+                      <p class="text-stone-500">
+                        {{ formatDateTime(eventData.endDatetime) }} WIB
+                      </p>
+                    </div>
+                  </div>
+
+                  <div
+                    class="border-t border-stone-100 pt-3.5 flex items-start gap-2.5"
+                  >
+                    <Globe
+                      v-if="eventData.locationType === 'online'"
+                      class="mt-0.5 h-4 w-4 shrink-0 text-emerald-800"
+                    />
+                    <MapPin
+                      v-else
+                      class="mt-0.5 h-4 w-4 shrink-0 text-emerald-800"
+                    />
+                    <div class="min-w-0">
+                      <p class="font-semibold text-stone-900">
+                        {{
+                          eventData.locationType === "online"
+                            ? "Online Event"
+                            : eventData.venueName || "Lokasi Offline"
+                        }}
+                      </p>
+                      <p v-if="eventData.city" class="text-stone-600">
+                        {{ eventData.city }}
+                      </p>
+                      <p
+                        v-if="eventData.address"
+                        class="mt-0.5 leading-relaxed text-stone-500"
+                      >
+                        {{ eventData.address }}
+                      </p>
+                      <a
+                        v-if="eventData.mapsUrl"
+                        :href="eventData.mapsUrl"
+                        target="_blank"
+                        class="mt-1.5 inline-flex items-center gap-1 font-semibold text-emerald-800 hover:underline"
+                      >
+                        Buka di Google Maps
+                        <ExternalLink class="h-3 w-3" />
+                      </a>
+                    </div>
+                  </div>
+
+                  <div
+                    class="border-t border-stone-100 pt-3.5 flex items-start gap-2.5"
+                  >
+                    <Phone class="mt-0.5 h-4 w-4 shrink-0 text-emerald-800" />
+                    <div>
+                      <p class="font-semibold text-stone-900">Kontak Panitia</p>
+                      <p class="text-stone-600">{{ eventData.contactInfo }}</p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Kategori Tiket (Layout Ke Bawah dengan Desain Robekan Bergelombang) -->
+              <section
+                class="rounded-2xl border border-stone-200/90 bg-white p-5 space-y-4"
+              >
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <Ticket class="h-4 w-4 text-emerald-800" />
+                    <h2 class="text-sm font-bold text-stone-900">
+                      Tiket Dijual
+                    </h2>
+                  </div>
+                  <span class="text-xs text-stone-500"
+                    >{{ eventData.tickets.length }} kategori</span
+                  >
+                </div>
+
+                <div class="space-y-3.5">
+                  <div
+                    v-for="ticket in eventData.tickets"
+                    :key="ticket.id"
+                    class="ticket-stub relative flex items-stretch overflow-hidden rounded-xl border border-stone-200/90 bg-stone-50/70 transition-colors hover:border-emerald-700/40 hover:bg-emerald-50/30"
+                  >
+                    <!-- Left Accent Strip -->
+                    <div class="w-1.5 shrink-0 bg-emerald-800" />
+
+                    <!-- Ticket Main Info -->
+                    <div class="flex-1 p-3.5 pr-4">
+                      <h3 class="text-sm font-bold text-stone-900">
+                        {{ ticket.name }}
+                      </h3>
+                      <p class="mt-0.5 text-[11px] text-stone-500">
+                        Maks. {{ ticket.maxPurchase }} tiket / transaksi
+                      </p>
+                      <p class="mt-2.5 text-sm font-extrabold text-emerald-800">
+                        {{ formatRupiah(ticket.price) }}
+                      </p>
+                    </div>
+
+                    <!-- Wavy Perforated Tear Divider -->
+                    <div
+                      class="ticket-wavy-divider relative flex w-4 shrink-0 flex-col items-center justify-center"
+                    >
+                      <span class="ticket-notch-top" />
+                      <div
+                        class="h-full border-l-2 border-dashed border-stone-300"
+                      />
+                      <span class="ticket-notch-bottom" />
+                    </div>
+
+                    <!-- Right Stub: Quota -->
+                    <div
+                      class="flex w-24 shrink-0 flex-col items-center justify-center bg-white/80 px-2.5 py-3 text-center"
+                    >
+                      <span
+                        class="text-[10px] font-medium uppercase tracking-wider text-stone-400"
+                        >Terjual</span
+                      >
+                      <p class="mt-0.5 text-sm font-extrabold text-stone-900">
+                        {{ ticket.sold
+                        }}<span class="text-xs font-normal text-stone-400"
+                          >/{{ ticket.quota }}</span
+                        >
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Danger Zone: Batalkan Acara -->
+              <div
+                v-if="
+                  eventData.status !== 'cancelled' &&
+                  eventData.status !== 'completed'
+                "
+              >
+                <button
+                  type="button"
+                  :disabled="isUpdatingStatus"
+                  class="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/60 py-2.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors"
+                  @click="changeStatus('cancelled')"
+                >
+                  <Ban class="h-3.5 w-3.5" />
+                  Batalkan Acara Ini
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </section>
+
+        <!-- TAB 2: CHECK-IN & PESERTA -->
+        <div v-else key="checkin">
+          <OrganizerEventCheckInTab :event-id="eventId" />
+        </div>
+      </Transition>
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* Desain Robekan Bergelombang & Notch pada Kartu Tiket */
+.ticket-wavy-divider::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 8px;
+  transform: translateX(-50%);
+  background-image: radial-gradient(
+    circle at 0 6px,
+    transparent 4px,
+    #e7e5e4 4.5px,
+    transparent 5px
+  );
+  background-size: 8px 12px;
+  background-repeat: repeat-y;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.ticket-notch-top,
+.ticket-notch-bottom {
+  position: absolute;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  border: 1px solid #e7e5e4;
+  transform: translateX(-50%);
+  z-index: 1;
+}
+
+.ticket-notch-top {
+  top: -8px;
+}
+
+.ticket-notch-bottom {
+  bottom: -8px;
+}
+
+/* Transisi Sliding Fade antar Tab */
+.slide-left-enter-active,
+.slide-left-leave-active,
+.slide-right-enter-active,
+.slide-right-leave-active {
+  transition:
+    opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.slide-left-enter-from {
+  opacity: 0;
+  transform: translateX(24px);
+}
+.slide-left-leave-to {
+  opacity: 0;
+  transform: translateX(-24px);
+}
+
+.slide-right-enter-from {
+  opacity: 0;
+  transform: translateX(-24px);
+}
+.slide-right-leave-to {
+  opacity: 0;
+  transform: translateX(24px);
+}
+
+/* Styling untuk merender HTML hasil Quill.js */
 .hivent-rich-content :deep(h2) {
   font-size: 1.125rem;
   font-weight: 700;

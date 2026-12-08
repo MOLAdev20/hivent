@@ -2,16 +2,13 @@
 import {
   LayoutDashboard,
   CalendarDays,
-  QrCode,
+  ReceiptText,
   Wallet,
   Settings,
   Menu,
   X,
   ExternalLink,
   ArrowRight,
-  LogOut,
-  ChevronDown,
-  User,
 } from "@lucide/vue";
 
 const isSidebarOpen = ref(false);
@@ -39,7 +36,11 @@ const userInitials = computed(() => {
 const navigation = [
   { name: "Ringkasan", href: "/organizer", icon: LayoutDashboard },
   { name: "Acara Saya", href: "/organizer/events", icon: CalendarDays },
-  { name: "Check-in & Peserta", href: "/organizer/attendees", icon: QrCode },
+  {
+    name: "Laporan Transaksi",
+    href: "/organizer/transactions",
+    icon: ReceiptText,
+  },
   { name: "Saldo & Pencairan", href: "/organizer/finance", icon: Wallet },
   { name: "Pengaturan EO", href: "/organizer/settings", icon: Settings },
 ];

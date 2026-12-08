@@ -113,3 +113,126 @@ export const ticketTypesRelations = relations(ticketTypes, ({ one }) => ({
     references: [events.id],
   }),
 }));
+
+// Tambahkan ke server/database/schema.ts
+export const orders = mysqlTable(
+  "orders",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    orderCode: varchar("order_code", { length: 50 }).notNull().unique(),
+    userId: int("user_id")
+      .notNull()
+      .references(() => users.id, {
+        onDelete: "restrict",
+        onUpdate: "cascade",
+      }),
+    eventId: int("event_id")
+      .notNull()
+      .references(() => events.id, {
+        onDelete: "restrict",
+        onUpdate: "cascade",
+      }),
+    customerName: varchar("customer_name", { length: 100 }).notNull(),
+    customerEmail: varchar("customer_email", { length: 150 }).notNull(),
+    customerPhone: varchar("customer_phone", { length: 20 }).notNull(),
+    totalAmount: decimal("total_amount", { precision: 15, scale: 2 }).notNull(),
+    paymentStatus: mysqlEnum("payment_status", [
+      "pending",
+      "paid",
+      "expired",
+      "failed",
+    ])
+      .notNull()
+      .default("pending"),
+    escrowStatus: mysqlEnum("escrow_status", [
+      "none",
+      "held",
+      "released",
+      "refunded",
+    ])
+      .notNull()
+      .default("none"),
+    snapToken: varchar("snap_token", { length: 255 }),
+    snapRedirectUrl: text("snap_redirect_url"),
+    paymentMethod: varchar("payment_method", { length: 50 }),
+    paidAt: datetime("paid_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index("orders_user_id_idx").on(table.userId),
+    index("orders_event_id_idx").on(table.eventId),
+    index("orders_status_idx").on(table.paymentStatus),
+  ],
+);
+
+export const orderItems = mysqlTable(
+  "order_items",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    orderId: int("order_id")
+      .notNull()
+      .references(() => orders.id, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
+    ticketTypeId: int("ticket_type_id")
+      .notNull()
+      .references(() => ticketTypes.id, {
+        onDelete: "restrict",
+        onUpdate: "cascade",
+      }),
+    quantity: int("quantity").notNull(),
+    unitPrice: decimal("unit_price", { precision: 15, scale: 2 }).notNull(),
+    subtotal: decimal("subtotal", { precision: 15, scale: 2 }).notNull(),
+  },
+  (table) => [index("order_items_order_id_idx").on(table.orderId)],
+);
+
+export const tickets = mysqlTable(
+  "tickets",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    ticketCode: varchar("ticket_code", { length: 64 }).notNull().unique(),
+    orderId: int("order_id")
+      .notNull()
+      .references(() => orders.id, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
+    orderItemId: int("order_item_id")
+      .notNull()
+      .references(() => orderItems.id, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
+    eventId: int("event_id")
+      .notNull()
+      .references(() => events.id, {
+        onDelete: "restrict",
+        onUpdate: "cascade",
+      }),
+    ticketTypeId: int("ticket_type_id")
+      .notNull()
+      .references(() => ticketTypes.id, {
+        onDelete: "restrict",
+        onUpdate: "cascade",
+      }),
+    userId: int("user_id")
+      .notNull()
+      .references(() => users.id, {
+        onDelete: "restrict",
+        onUpdate: "cascade",
+      }),
+    attendeeName: varchar("attendee_name", { length: 100 }).notNull(),
+    status: mysqlEnum("status", ["valid", "used", "cancelled"])
+      .notNull()
+      .default("valid"),
+    checkedInAt: datetime("checked_in_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("tickets_user_id_idx").on(table.userId),
+    index("tickets_event_id_idx").on(table.eventId),
+  ],
+);

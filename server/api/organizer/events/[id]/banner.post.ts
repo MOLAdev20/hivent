@@ -45,8 +45,11 @@ export default defineEventHandler(async (event) => {
   const ext = file.type.split("/")[1]?.replace("jpeg", "jpg") || "jpg";
   const filePath = `hivent/event-${eventId}-${Date.now()}.${ext}`;
 
+  const bucketName =
+    process.env.SUPABASE_BUCKET_BANNERS?.trim() || "event-banners";
+
   const { error: uploadError } = await supabase.storage
-    .from("event-banners")
+    .from(bucketName)
     .upload(filePath, file.data, {
       contentType: file.type,
       upsert: true,
@@ -60,7 +63,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const { data: publicUrlData } = supabase.storage
-    .from("event-banners")
+    .from(bucketName)
     .getPublicUrl(filePath);
 
   const bannerUrl = publicUrlData.publicUrl;

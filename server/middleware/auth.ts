@@ -47,4 +47,20 @@ export default defineEventHandler(async (event) => {
       });
     }
   }
+  // 3. Otorisasi ketat khusus role ADMIN (Aplikator)
+  if (path.startsWith("/api/admin")) {
+    if (!event.context.user) {
+      throw createError({
+        statusCode: 401,
+        statusMessage: "Unauthorized: Silakan login terlebih dahulu.",
+      });
+    }
+
+    if (event.context.user.role !== "ADMIN") {
+      throw createError({
+        statusCode: 403,
+        statusMessage: "Forbidden: Akses khusus Admin Hivent.",
+      });
+    }
+  }
 });

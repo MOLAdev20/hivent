@@ -236,3 +236,54 @@ export const tickets = mysqlTable(
     index("tickets_event_id_idx").on(table.eventId),
   ],
 );
+
+// Tambahkan ke server/database/schema.ts
+export const organizerProfiles = mysqlTable("organizer_profiles", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("user_id")
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: "cascade", onUpdate: "cascade" }),
+  brandName: varchar("brand_name", { length: 150 }).notNull(),
+  contactPhone: varchar("contact_phone", { length: 30 }).notNull(),
+  bio: text("bio"),
+  bankName: varchar("bank_name", { length: 100 }).notNull(),
+  accountNumber: varchar("account_number", { length: 50 }).notNull(),
+  accountHolderName: varchar("account_holder_name", { length: 150 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+});
+
+export const withdrawals = mysqlTable(
+  "withdrawals",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    withdrawalCode: varchar("withdrawal_code", { length: 50 })
+      .notNull()
+      .unique(),
+    userId: int("user_id")
+      .notNull()
+      .references(() => users.id, {
+        onDelete: "restrict",
+        onUpdate: "cascade",
+      }),
+    amount: decimal("amount", { precision: 15, scale: 2 }).notNull(),
+    bankName: varchar("bank_name", { length: 100 }).notNull(),
+    accountNumber: varchar("account_number", { length: 50 }).notNull(),
+    accountHolderName: varchar("account_holder_name", {
+      length: 150,
+    }).notNull(),
+    status: mysqlEnum("status", ["pending", "approved", "rejected"])
+      .notNull()
+      .default("pending"),
+    adminNote: text("admin_note"),
+    transferProofUrl: varchar("transfer_proof_url", { length: 500 }),
+    processedAt: datetime("processed_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().onUpdateNow().notNull(),
+  },
+  (table) => [
+    index("withdrawals_user_id_idx").on(table.userId),
+    index("withdrawals_status_idx").on(table.status),
+  ],
+);

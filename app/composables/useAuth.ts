@@ -76,19 +76,16 @@ export function useAuth() {
       // Sesuaikan dengan state user di useAuth lo (jika ada)
       const loggedInUser = res?.user ?? res?.data;
 
-      // 1. Jika ada parameter ?redirect=... (misal dari halaman event atau middleware)
+      // 1. Jika ada parameter ?redirect=...
       if (redirectTo) {
         await navigateTo(redirectTo);
         return;
       }
 
-      // 2. Default redirect berdasarkan role dari database
-      if (redirectTo) {
-        await navigateTo(redirectTo);
-      } else if (
-        loggedInUser?.role === "ORGANIZER" ||
-        loggedInUser?.role === "ADMIN"
-      ) {
+      // 2. Default redirect berdasarkan role
+      if (loggedInUser?.role === "ADMIN") {
+        await navigateTo("/admin");
+      } else if (loggedInUser?.role === "ORGANIZER") {
         await navigateTo("/organizer/events");
       } else {
         await navigateTo("/explore");

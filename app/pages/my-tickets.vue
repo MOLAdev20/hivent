@@ -6,6 +6,7 @@ import {
   MapPin,
   ShieldCheck,
   Ticket,
+  Ban,
 } from "@lucide/vue";
 
 definePageMeta({
@@ -40,7 +41,10 @@ const activeTab = ref<"active" | "past">("active");
 const displayedTickets = computed(() => {
   const now = new Date();
   return myTickets.value.filter((t) => {
-    const isPast = t.status === "used" || new Date(t.eventEnd) < now;
+    const isPast =
+      t.status === "used" ||
+      t.status === "cancelled" ||
+      new Date(t.eventEnd) < now;
     return activeTab.value === "active" ? !isPast : isPast;
   });
 });
@@ -133,24 +137,32 @@ const getQrUrl = (code: string) => {
         :key="ticket.id"
         class="overflow-hidden rounded-3xl border border-stone-200/90 bg-white shadow-xs"
       >
-        <div class="bg-emerald-950 p-4 text-white">
+        <div
+          :class="[
+            'p-4 text-white',
+            ticket.status === 'cancelled' ? 'bg-stone-700' : 'bg-emerald-950',
+          ]"
+        >
           <div class="flex items-center justify-between text-[11px]">
             <span
-              class="inline-flex items-center gap-1 rounded-md bg-emerald-800/80 px-2 py-0.5 font-bold uppercase tracking-wider text-emerald-100"
+              :class="[
+                'inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-bold uppercase tracking-wider',
+                ticket.status === 'cancelled'
+                  ? 'bg-rose-600/90 text-white'
+                  : 'bg-emerald-800/80 text-emerald-100',
+              ]"
             >
               <Ticket class="h-3 w-3" />
               {{ ticket.ticketTypeName }}
             </span>
-            <span class="font-mono text-emerald-200/80">{{
-              ticket.orderCode
-            }}</span>
+            <span class="font-mono text-white/75">{{ ticket.orderCode }}</span>
           </div>
 
           <h2 class="mt-2.5 text-base font-bold leading-snug">
             {{ ticket.eventTitle }}
           </h2>
 
-          <div class="mt-2.5 space-y-1 text-xs text-emerald-100/85">
+          <div class="mt-2.5 space-y-1 text-xs text-white/80">
             <div class="flex items-center gap-1.5">
               <Calendar class="h-3.5 w-3.5 shrink-0 text-emerald-300" />
               <span>{{ formatDate(ticket.eventStart) }} WIB</span>
@@ -180,17 +192,34 @@ const getQrUrl = (code: string) => {
 
         <div class="flex flex-col items-center p-5 text-center">
           <div
-            class="rounded-2xl border border-stone-200 bg-white p-3 shadow-2xs"
+            class="relative rounded-2xl border border-stone-200 bg-white p-3 shadow-2xs"
           >
             <img
               :src="getQrUrl(ticket.ticketCode)"
               :alt="ticket.ticketCode"
-              class="h-40 w-40 object-contain"
+              :class="[
+                'h-40 w-40 object-contain transition-opacity',
+                ticket.status === 'cancelled' && 'opacity-20 grayscale',
+              ]"
             />
+            <div
+              v-if="ticket.status === 'cancelled'"
+              class="absolute inset-0 flex flex-col items-center justify-center rounded-2xl bg-white/70 px-3 text-rose-700"
+            >
+              <Ban class="h-7 w-7" />
+              <span class="mt-1 text-xs font-extrabold uppercase tracking-wide">
+                Tiket Dibatalkan
+              </span>
+            </div>
           </div>
 
           <p
-            class="mt-3 font-mono text-sm font-extrabold tracking-widest text-stone-900"
+            :class="[
+              'mt-3 font-mono text-sm font-extrabold tracking-widest',
+              ticket.status === 'cancelled'
+                ? 'text-stone-400 line-through'
+                : 'text-stone-900',
+            ]"
           >
             {{ ticket.ticketCode }}
           </p>
@@ -200,7 +229,14 @@ const getQrUrl = (code: string) => {
           </p>
 
           <div
-            v-if="ticket.escrowStatus === 'held'"
+            v-if="ticket.status === 'cancelled'"
+            class="mt-3 inline-flex items-center gap-1 rounded-full bg-rose-50 px-3 py-1 text-[11px] font-semibold text-rose-700"
+          >
+            <Ban class="h-3.5 w-3.5" />
+            Dibatalkan (Dana Di-refund)
+          </div>
+          <div
+            v-else-if="ticket.escrowStatus === 'held'"
             class="mt-3 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-800"
           >
             <ShieldCheck class="h-3.5 w-3.5 text-emerald-700" />

@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import {
   ArrowUpRight,
-  Unlock, // <-- tambahkan icon ini
+  Unlock,
+  CalendarDays,
+  Users,
+  Building2,
   Menu,
   X,
   ExternalLink,
@@ -28,10 +31,22 @@ const adminInitials = computed(() => {
     .join("");
 });
 
-// Menu sidebar admin (mudah ditambah saat modul admin lain dibuat)
-const navigation = [
-  { name: "Penarikan Dana", href: "/admin", icon: ArrowUpRight },
-  { name: "Pelepasan Rekber", href: "/admin/escrow", icon: Unlock },
+const menuGroups = [
+  {
+    title: "Operasional & Rekber",
+    items: [
+      { name: "Penarikan Dana", href: "/admin", icon: ArrowUpRight },
+      { name: "Pelepasan Rekber", href: "/admin/escrow", icon: Unlock },
+      { name: "Daftar Acara", href: "/admin/events", icon: CalendarDays },
+    ],
+  },
+  {
+    title: "Manajemen Pengguna",
+    items: [
+      { name: "Akun Peserta", href: "/admin/users/attendees", icon: Users },
+      { name: "Akun EO", href: "/admin/users/organizers", icon: Building2 },
+    ],
+  },
 ];
 
 const isActive = (href: string) => {
@@ -87,38 +102,40 @@ const isActive = (href: string) => {
         </button>
       </div>
 
-      <!-- Navigation Links -->
-      <nav class="flex-1 space-y-1 px-3 py-5">
-        <p
-          class="px-3.5 pb-2 text-[10px] font-bold uppercase tracking-wider text-stone-400"
-        >
-          Keuangan & Rekber
-        </p>
+      <!-- Navigation Groups -->
+      <nav class="flex-1 space-y-6 overflow-y-auto px-3 py-5">
+        <div v-for="group in menuGroups" :key="group.title" class="space-y-1">
+          <p
+            class="px-3.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-stone-400"
+          >
+            {{ group.title }}
+          </p>
 
-        <NuxtLink
-          v-for="item in navigation"
-          :key="item.name"
-          :to="item.href"
-          :class="[
-            'group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors',
-            isActive(item.href)
-              ? 'bg-emerald-900/5 font-semibold text-emerald-900'
-              : 'text-stone-600 hover:bg-stone-100/80 hover:text-stone-900',
-          ]"
-          @click="isSidebarOpen = false"
-        >
-          <component
-            :is="item.icon"
+          <NuxtLink
+            v-for="item in group.items"
+            :key="item.name"
+            :to="item.href"
             :class="[
-              'h-5 w-5 shrink-0 transition-colors',
+              'group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors',
               isActive(item.href)
-                ? 'text-emerald-800'
-                : 'text-stone-400 group-hover:text-stone-600',
+                ? 'bg-emerald-900/5 font-semibold text-emerald-900'
+                : 'text-stone-600 hover:bg-stone-100/80 hover:text-stone-900',
             ]"
-            :stroke-width="1.8"
-          />
-          {{ item.name }}
-        </NuxtLink>
+            @click="isSidebarOpen = false"
+          >
+            <component
+              :is="item.icon"
+              :class="[
+                'h-5 w-5 shrink-0 transition-colors',
+                isActive(item.href)
+                  ? 'text-emerald-800'
+                  : 'text-stone-400 group-hover:text-stone-600',
+              ]"
+              :stroke-width="1.8"
+            />
+            {{ item.name }}
+          </NuxtLink>
+        </div>
       </nav>
 
       <!-- Bottom Status Card & Logout -->
@@ -129,10 +146,10 @@ const isActive = (href: string) => {
             <ShieldCheck class="h-4 w-4 text-emerald-700" />
           </div>
           <p class="mt-1 text-xs font-semibold text-stone-800">
-            Kontrol Pencairan Rekber
+            Kontrol Sistem Hivent
           </p>
           <p class="mt-0.5 text-[11px] text-stone-500">
-            Verifikasi transfer & mutasi dana EO.
+            Moderasi acara, rekber, & akun pengguna.
           </p>
         </div>
 
@@ -150,7 +167,6 @@ const isActive = (href: string) => {
 
     <!-- Main Content Wrapper -->
     <div class="lg:pl-64">
-      <!-- Topbar -->
       <header
         class="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-stone-200/80 bg-white/85 px-4 backdrop-blur-md sm:px-6 lg:px-8"
       >
@@ -168,7 +184,6 @@ const isActive = (href: string) => {
           </span>
         </div>
 
-        <!-- Right Topbar Actions -->
         <div class="flex items-center gap-3">
           <NuxtLink
             to="/"
@@ -181,7 +196,6 @@ const isActive = (href: string) => {
 
           <div class="hidden h-5 w-px bg-stone-200 sm:block" />
 
-          <!-- Admin Profile Pill -->
           <div class="flex items-center gap-2.5">
             <div class="hidden text-right md:block">
               <p class="text-xs font-semibold text-stone-900">
@@ -200,7 +214,6 @@ const isActive = (href: string) => {
         </div>
       </header>
 
-      <!-- Page Content -->
       <main class="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8">
         <slot />
       </main>

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   XCircle,
   CreditCard,
+  RotateCcw,
 } from "@lucide/vue";
 
 definePageMeta({
@@ -62,7 +63,6 @@ const syncPendingOrders = async (redirectOnPaid = false) => {
   }
 };
 
-// Auto-check saat halaman dibuka & setiap 5 detik selama ada order pending
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
 onMounted(() => {
@@ -130,7 +130,14 @@ const formatRupiah = (val: string | number) => {
           }}</span>
 
           <span
-            v-if="tx.paymentStatus === 'paid'"
+            v-if="tx.escrowStatus === 'refunded'"
+            class="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 font-bold text-rose-700"
+          >
+            <RotateCcw class="h-3 w-3" />
+            Dana Dikembalikan
+          </span>
+          <span
+            v-else-if="tx.paymentStatus === 'paid'"
             class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 font-bold text-emerald-800"
           >
             <CheckCircle2 class="h-3 w-3" />
@@ -154,13 +161,29 @@ const formatRupiah = (val: string | number) => {
 
         <div>
           <h3 class="text-sm font-bold text-stone-900">{{ tx.eventTitle }}</h3>
-          <p class="mt-1 text-base font-extrabold text-emerald-800">
+          <p
+            :class="[
+              'mt-1 text-base font-extrabold',
+              tx.escrowStatus === 'refunded'
+                ? 'text-stone-400 line-through'
+                : 'text-emerald-800',
+            ]"
+          >
             {{ formatRupiah(tx.totalAmount) }}
           </p>
         </div>
 
+        <!-- Banner Status Rekber -->
         <div
-          v-if="tx.paymentStatus === 'paid' && tx.escrowStatus === 'held'"
+          v-if="tx.escrowStatus === 'refunded'"
+          class="flex items-center gap-1.5 rounded-xl bg-rose-50/90 px-3 py-2 text-[11px] font-medium text-rose-800"
+        >
+          <RotateCcw class="h-3.5 w-3.5 shrink-0 text-rose-600" />
+          <span>Dana telah dikembalikan (Refund) oleh Admin Hivent</span>
+        </div>
+
+        <div
+          v-else-if="tx.paymentStatus === 'paid' && tx.escrowStatus === 'held'"
           class="flex items-center gap-1.5 rounded-xl bg-emerald-50/80 px-3 py-2 text-[11px] font-medium text-emerald-900"
         >
           <ShieldCheck class="h-3.5 w-3.5 shrink-0 text-emerald-700" />
